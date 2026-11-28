@@ -4043,7 +4043,7 @@ const MoveSourceEntry sMoveSource[NUM_OF_MOVES + 1] = {
             .split = SPLIT_PHYSICAL,
             .power = 50,
             .type = TYPE_GROUND,
-            .accuracy = 90,
+            .accuracy = 100,
             .pp = 10,
             .effectChance = 0,
         },
