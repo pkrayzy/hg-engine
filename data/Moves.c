@@ -8277,13 +8277,13 @@ const MoveSourceEntry sMoveSource[NUM_OF_MOVES + 1] = {
             .fullName = "Silver Wind",
         },
         .data = {
-            .effect = MOVE_EFFECT_RAISE_ALL_STATS_HIT,
+            .effect = MOVE_EFFECT_SLEEP_POISON_PARALYZE_HIT,
             .split = SPLIT_SPECIAL,
             .power = 60,
             .type = TYPE_BUG,
             .accuracy = 100,
-            .pp = 5,
-            .effectChance = 10,
+            .pp = 15,
+            .effectChance = 30,
         },
         .battle = {
             .target = RANGE_SINGLE_TARGET,
