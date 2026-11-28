@@ -4056,7 +4056,7 @@ const MoveSourceEntry sMoveSource[NUM_OF_MOVES + 1] = {
             .appeal = APPEAL_SUCCESSIVE,
             .contestType = CONTEST_TOUGH,
         },
-        .description = "The user throws the\\nbone it holds. The\\nbone loops to hit the\\nfoe twice, coming and\\ngoing.",
+        .description = "Throws a bone boomerang\\nthat strikes twice. This\\nmove is super effective\\non Flying types.",
     },
     [MOVE_REST] = {
         .names = {
