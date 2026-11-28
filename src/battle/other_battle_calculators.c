@@ -886,6 +886,11 @@ BOOL LONG_CALL CalcAccuracy(void *bw, struct BattleStruct *sp, int attacker, int
 
     SortRawSpeedNonRNGArray(bw, sp);
 
+    // Check if attacker has the Sound Accuracy ability and the move is sound-based
+    // This ability bypasses accuracy checks for sound-based moves
+    u8 soundBasedMove = IsMoveSoundBased(move_no);
+    u8 attackerHasSoundAccuracyAbility = (atk_ability == ABILITY_MEGAPHONE);
+
     for (i = 0; i < maxBattlers; i++) {
 
         // Tangled Feet - 2048/4096
@@ -904,6 +909,13 @@ BOOL LONG_CALL CalcAccuracy(void *bw, struct BattleStruct *sp, int attacker, int
             && (move_split == SPLIT_PHYSICAL)) {
             accuracyModifier = QMul_RoundUp(accuracyModifier, UQ412__0_8);
             continue;
+        }
+
+        // Sound Accuracy - bypass accuracy checks for sound-based moves
+        if (attackerHasSoundAccuracyAbility && soundBasedMove) {
+            // Skip all accuracy calculations - the move automatically hits
+            accuracy = 100;
+            accuracyModifier = UQ412__1_0;
         }
 
         // Sand Veil- 3277/4096
