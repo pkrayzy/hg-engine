@@ -8294,7 +8294,7 @@ const MoveSourceEntry sMoveSource[NUM_OF_MOVES + 1] = {
             .appeal = APPEAL_VOLTAGE_HEARTS,
             .contestType = CONTEST_BEAUTY,
         },
-        .description = "The foe is attacked\\nwith powdery scales\\nblown by wind.\\nIt may also raise all\\nthe user’s stats.",
+        .description = "The foe is attacked with powdery scales that may leave the target poisoned, paralyzed, or asleep.",
     },
     [MOVE_METAL_SOUND] = {
         .names = {

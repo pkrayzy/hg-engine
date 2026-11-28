@@ -1801,6 +1801,10 @@
       },
       {
         "Level": 20,
+        "Move": "MOVE_SILVER_WIND"
+      },
+      {
+        "Level": 20,
         "Move": "MOVE_WHIRLWIND"
       },
       {
