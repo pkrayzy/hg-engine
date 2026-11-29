@@ -318,3 +318,4 @@ Powers up fire moves.
 Placeholder
 Burns the attacker upon\ntaking damage.
 Halves the damage from\ncontact moves.
+Increases the accuracy of sound-based moves.
