@@ -1740,18 +1740,24 @@ void LONG_CALL CalcPriorityAndQuickClawCustapBerry(void *bsys, struct BattleStru
     }
 }
 
-const u8 CriticalRateTable[] = {
-    24,
-    8,
-    2,
-    1,
-    1
+// Critical hit stage multipliers (Gen I style): Stage 0-6
+// numerator/denominator pairs for: 1/1, 2/1, 3/1, 4/1, 5/1, 6/1, 7/1
+// Formula: threshold = baseSpeed * numerator / (denominator * 2) = baseSpeed * (stage + 1) / 2
+const u8 CritStageMultipliers[7][2] = {
+    { 1, 1 },  // Stage 0: 1x  -> threshold = baseSpeed/2
+    { 2, 1 },  // Stage 1: 2x  -> threshold = baseSpeed
+    { 3, 1 },  // Stage 2: 3x  -> threshold = baseSpeed*3/2
+    { 4, 1 },  // Stage 3: 4x  -> threshold = baseSpeed*2
+    { 5, 1 },  // Stage 4: 5x  -> threshold = baseSpeed*5/2
+    { 6, 1 },  // Stage 5: 6x  -> threshold = baseSpeed*3
+    { 7, 1 },  // Stage 6: 7x  -> threshold = baseSpeed*7/2
 };
 
 // calculates the critical hit multiplier
+// Gen I formula: threshold = floor(baseSpeed * (stage + 1) / 2), capped at 255
+// Random byte 0-255 generated; if random < threshold, it's a critical hit
 int CalcCritical(void *bw, struct BattleStruct *sp, int attacker, int defender, int critical_count, u32 side_condition)
 {
-    u16 temp;
     u16 item = ITEM_NONE;
     int hold_effect;
     u16 species = SPECIES_NONE;
@@ -1761,6 +1767,7 @@ int CalcCritical(void *bw, struct BattleStruct *sp, int attacker, int defender, 
     int multiplier = 1;
     int ability = ABILITY_NONE;
     int attackerHasLaserFocus = 0;
+    int critStage = 0;
 
     if (IsAttackerOnField(sp)) {
         item = GetBattleMonItem(sp, attacker);
@@ -1773,29 +1780,62 @@ int CalcCritical(void *bw, struct BattleStruct *sp, int attacker, int defender, 
     defender_condition = sp->battlemon[defender].condition;
     move_effect = sp->battlemon[defender].effect_of_moves;
 
-    temp = (((condition2 & STATUS2_FOCUS_ENERGY) != 0) * 2) + (hold_effect == HOLD_EFFECT_CRITRATE_UP) + critical_count + (ability == ABILITY_SUPER_LUCK)
+    // Calculate critical hit stage (0-6)
+    critStage = (((condition2 & STATUS2_FOCUS_ENERGY) != 0) * 2)
+        + (hold_effect == HOLD_EFFECT_CRITRATE_UP)
+        + (critical_count * 2)  // high crit moves grant +2 stages each
+        + (ability == ABILITY_SUPER_LUCK)
         + (2 * ((hold_effect == HOLD_EFFECT_CHANSEY_CRITRATE_UP) && ((species == SPECIES_CHANSEY) || (species == SPECIES_MEW))))
         + (2 * ((hold_effect == HOLD_EFFECT_FARFETCHD_CRITRATE_UP) && ((species == SPECIES_FARFETCHD) || (species == SPECIES_SIRFETCHD) || (species == SPECIES_MEW))))
         + (2 * ((hold_effect == HOLD_EFFECT_MONEY_UP) && (((species == SPECIES_MEOWTH) || (species == SPECIES_MEOWTH_ALOLAN) || (species == SPECIES_MEOWTH_GALARIAN)) || (species == SPECIES_MEW))));
 
-    if (temp > 4 || attackerHasLaserFocus) {
-        temp = 4;
+    // Cap at stage 6 (max)
+    if (critStage > 6) {
+        critStage = 6;
     }
 
-    if (
-#ifdef DEBUG_BATTLE_SCENARIOS
-        attackerHasLaserFocus // only allow crits with Laser Focus
-#else
-        BattleRand(bw) % CriticalRateTable[temp] == 0
-#endif
-        || (ability == ABILITY_MERCILESS && (defender_condition & STATUS_POISON_ALL))
+    // Laser Focus guarantees crit (stage 6 = 100% chance since threshold = 255)
+    if (attackerHasLaserFocus) {
+        critStage = 6;
+    }
+
+    // Check for guaranteed crit conditions (Merciless, always-crit moves)
+    bool guaranteedCrit = (ability == ABILITY_MERCILESS && (defender_condition & STATUS_POISON_ALL))
         || (sp->moveTbl[sp->current_move_index].effect == MOVE_EFFECT_ALWAYS_CRITICAL)
-        || (sp->moveTbl[sp->current_move_index].effect == MOVE_EFFECT_HIT_THREE_TIMES_ALWAYS_CRITICAL)) {
-        if ((MoldBreakerAbilityCheck(sp, attacker, defender, ABILITY_BATTLE_ARMOR) == FALSE)
-            && (MoldBreakerAbilityCheck(sp, attacker, defender, ABILITY_SHELL_ARMOR) == FALSE)
-            && ((side_condition & SIDE_STATUS_LUCKY_CHANT) == 0)
-            && ((move_effect & MOVE_EFFECT_FLAG_NO_CRITICAL) == 0)) {
+        || (sp->moveTbl[sp->current_move_index].effect == MOVE_EFFECT_HIT_THREE_TIMES_ALWAYS_CRITICAL);
+
+    // Check for crit immunity
+    bool critImmune = (MoldBreakerAbilityCheck(sp, attacker, defender, ABILITY_BATTLE_ARMOR) == TRUE)
+        || (MoldBreakerAbilityCheck(sp, attacker, defender, ABILITY_SHELL_ARMOR) == TRUE)
+        || ((side_condition & SIDE_STATUS_LUCKY_CHANT) != 0)
+        || ((move_effect & MOVE_EFFECT_FLAG_NO_CRITICAL) != 0);
+
+    if (!critImmune) {
+        if (guaranteedCrit) {
             multiplier = 2;
+        } else if (IsAttackerOnField(sp)) {
+            // Gen I formula: Get base Speed of attacker's species
+            u16 baseSpeed = (u16)PokeFormNoPersonalParaGet(species, sp->battlemon[attacker].form_no, PERSONAL_BASE_SPEED);
+
+            // Apply stage multiplier: baseSpeed * (numerator/denominator) / 2 = baseSpeed * (stage + 1) / 2
+            // Stage 0: baseSpeed * 1/1 / 2 = baseSpeed / 2
+            // Stage 1: baseSpeed * 2/1 / 2 = baseSpeed
+            // Stage 2: baseSpeed * 3/1 / 2 = baseSpeed * 1.5
+            // Stage 6: baseSpeed * 7/1 / 2 = baseSpeed * 3.5
+            int threshold = (baseSpeed * CritStageMultipliers[critStage][0]) / (CritStageMultipliers[critStage][1] * 2);
+
+            // Cap at 255
+            if (threshold > 255) {
+                threshold = 255;
+            }
+
+            // Generate random byte 0-255
+            u8 randVal = (u8)(BattleRand(bw) & 0xFF);
+
+            // Crit if random value is strictly less than threshold
+            if (randVal < threshold) {
+                multiplier = 2;
+            }
         }
     }
 
