@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node --check /Users/peterkrzystek/Github/hg-engine/data_csv.js)",
+      "Bash(node data_csv.js selftest)",
+      "Bash(node -c /Users/peterkrzystek/Github/hg-engine/data_csv.js)",
+      "Bash(node /tmp/debug_evo.js)",
+      "Bash(node data_csv.js export data/Species.c /tmp/species_test.csv)",
+      "Bash(node data_csv.js import data/Species.c /tmp/species_test.csv)",
+      "Bash(make)",
+      "Bash(sed -i '' '2983s/.hp = 65/.hp = 70/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(sed -i '' '2984s/.attack = 70/.attack = 110/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(sed -i '' '2985s/.defense = 60/.defense = 65/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(sed -i '' '2986s/.spAttack = 65/.spAttack = 75/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(sed -i '' '63632s/.hp = 65/.hp = 70/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(sed -i '' '63633s/.attack = 60/.attack = 85/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(sed -i '' '63634s/.defense = 60/.defense = 70/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(sed -i '' '63635s/.spAttack = 75/.spAttack = 85/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(sed -i '' '63636s/.spDefense = 65/.spDefense = 75/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)",
+      "Bash(python3)",
+      "Bash(sed -i '' '63632s/.*/.hp = 70,/' /Users/peterkrzystek/Github/hg-engine/data/Species.c)"
+    ],
+    "additionalDirectories": [
+      "/Users/peterkrzystek/Github/hg-engine/data"
+    ]
+  }
+}
