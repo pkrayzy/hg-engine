@@ -1523,10 +1523,11 @@
     .long \arg_1
     .endm
 
-    .macro AbilityPopup arg_0:req, arg_1=-1
+    .macro Popup arg_0:req, arg_1:req, arg_2=-1
     .long 278
     .long \arg_0
     .long \arg_1
+    .long \arg_2
     .endm
 
     .macro ActivateParadoxAbility arg_0
@@ -1663,7 +1664,12 @@
     .long 303
     .endm
 
-    .equ BASE_ENGINE_BTL_SCR_CMDS_MAX, 303
+    .macro TrySetSyrupBomb arg_0
+    .long 304
+    .long (((\arg_0 - .) / 4) - 1)
+    .endm
+
+    .equ BASE_ENGINE_BTL_SCR_CMDS_MAX, 304
 
     // .macro YourCustomCommand
     // .long (BASE_ENGINE_BTL_SCR_CMDS_MAX + 1)

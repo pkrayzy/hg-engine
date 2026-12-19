@@ -803,6 +803,25 @@ u32 LONG_CALL GetWeather(struct BattleSystem *bsys, struct BattleStruct *ctx, in
     return ctx->field_condition & FIELD_CONDITION_WEATHER;
 }
 
+u32 LONG_CALL GetBattlerWeather(struct BattleSystem *bsys, struct BattleStruct *ctx, int battler)
+{
+    u32 weather = GetWeather(bsys, ctx, battler);
+
+    if (GetBattlerAbility(ctx, battler) != ABILITY_MEGA_SOL && HeldItemHoldEffectGet(ctx, battler) == HOLD_EFFECT_UNAFFECTED_BY_RAIN_OR_SUN) {
+        weather &= ~(FIELD_CONDITION_SUN_ALL | FIELD_CONDITION_RAIN_ALL);
+    }
+
+    return weather;
+}
+
+u32 LONG_CALL GetBattlerSpeedStat(struct BattleStruct *ctx, int battler)
+{
+    if (ctx->moveConditionsFlags[battler].swappedSpeed) {
+        return ctx->moveConditionsFlags[battler].swappedSpeed;
+    }
+    return ctx->battlemon[battler].speed;
+}
+
 // set sp->waza_status_flag |= MOVE_STATUS_MISSED if a miss
 BOOL LONG_CALL CalcAccuracy(void *bw, struct BattleStruct *sp, int attacker, int defender, int move_no)
 {
@@ -819,7 +838,7 @@ BOOL LONG_CALL CalcAccuracy(void *bw, struct BattleStruct *sp, int attacker, int
     int i;
     int maxBattlers = BattleWorkClientSetMaxGet(bw);
     int accuracyModifier = UQ412__1_0;
-    u32 weather = GetWeather(bw, sp, attacker);
+    u32 weather = GetBattlerWeather(bw, sp, attacker);
 
     if (I_AM_TERAPAGOS_AND_I_NEED_TO_KO_CARMINES_SINISTCHA(bw, sp, attacker)) {
         return FALSE;
@@ -1106,16 +1125,16 @@ u8 GetSpeedDropHoldEffect(struct BattleStruct *sp, int client, u8 holdEffect)
 }
 
 // return 0 if client1 moves first, 1 if client2 moves first, 2 if random roll between the two.
-u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int client2, int flag)
+u8 LONG_CALL CalcSpeed(struct BattleSystem *bsys, struct BattleStruct *ctx, int client1, int client2, int flag)
 {
     u8 ret = 0;
     u32 speed1, speed2;
     u8 hold_effect1;
     u8 hold_effect2;
-    s8 priority1 = sp->clientPriority[client1];
-    s8 priority2 = sp->clientPriority[client2];
-    u8 quick_claw1 = sp->battlemon[client1].moveeffect.quickClawFlag || sp->battlemon[client1].moveeffect.custapBerryFlag;
-    u8 quick_claw2 = sp->battlemon[client2].moveeffect.quickClawFlag || sp->battlemon[client2].moveeffect.custapBerryFlag;
+    s8 priority1 = ctx->clientPriority[client1];
+    s8 priority2 = ctx->clientPriority[client2];
+    u8 quick_claw1 = ctx->battlemon[client1].moveeffect.quickClawFlag || ctx->battlemon[client1].moveeffect.custapBerryFlag;
+    u8 quick_claw2 = ctx->battlemon[client2].moveeffect.quickClawFlag || ctx->battlemon[client2].moveeffect.custapBerryFlag;
     u8 move_last1 = 0, move_last2 = 0;
     int ability1;
     int ability2;
@@ -1126,16 +1145,17 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
     u32 speedModifier1 = UQ412__1_0;
     u32 speedModifier2 = UQ412__1_0;
 
-    ability1 = GetBattlerAbility(sp, client1);
-    ability2 = GetBattlerAbility(sp, client2);
+    ability1 = GetBattlerAbility(ctx, client1);
+    ability2 = GetBattlerAbility(ctx, client2);
 
-    hold_effect1 = HeldItemHoldEffectGet(sp, client1);
-    hold_effect2 = HeldItemHoldEffectGet(sp, client2);
+    hold_effect1 = HeldItemHoldEffectGet(ctx, client1);
+    hold_effect2 = HeldItemHoldEffectGet(ctx, client2);
 
-    stat_stage_spd1 = sp->battlemon[client1].states[STAT_SPEED];
-    stat_stage_spd2 = sp->battlemon[client2].states[STAT_SPEED];
+    stat_stage_spd1 = ctx->battlemon[client1].states[STAT_SPEED];
+    stat_stage_spd2 = ctx->battlemon[client2].states[STAT_SPEED];
 
-    u32 weather = GetWeather(bw, sp, 0xFF);
+    u32 attackerWeather = GetBattlerWeather(bsys, ctx, client1);
+    u32 defenderWeather = GetBattlerWeather(bsys, ctx, client2);
 
     // Begin calculating Speed Modifiers
 
@@ -1159,8 +1179,8 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
     debug_printf("[CalcSpeed] %s's base speed: %d\n", client2Nickname, sp->battlemon[client2].speed);
 #endif
 
-    speed1 = (sp->battlemon[client1].speed * StatBoostModifiers[stat_stage_spd1][0] / StatBoostModifiers[stat_stage_spd1][1]) % 65536;
-    speed2 = (sp->battlemon[client2].speed * StatBoostModifiers[stat_stage_spd2][0] / StatBoostModifiers[stat_stage_spd2][1]) % 65536;
+    speed1 = (GetBattlerSpeedStat(ctx, client1) * StatBoostModifiers[stat_stage_spd1][0] / StatBoostModifiers[stat_stage_spd1][1]) % 65536;
+    speed2 = (GetBattlerSpeedStat(ctx, client2) * StatBoostModifiers[stat_stage_spd2][0] / StatBoostModifiers[stat_stage_spd2][1]) % 65536;
 
 #ifdef DEBUG_SPEED_CALC
     debug_printf("\n=================\n");
@@ -1170,20 +1190,20 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
 
     // Step 1: 2x Abilities
 
-    if (((ability1 == ABILITY_SWIFT_SWIM) && (weather & FIELD_CONDITION_RAIN_ALL))
-        || ((ability1 == ABILITY_CHLOROPHYLL) && (weather & FIELD_CONDITION_SUN_ALL))
-        || ((ability1 == ABILITY_SAND_RUSH) && (weather & FIELD_CONDITION_SANDSTORM_ALL))
-        || ((ability1 == ABILITY_SLUSH_RUSH) && (weather & (FIELD_CONDITION_HAIL_ALL | FIELD_CONDITION_SNOW_ALL)))) {
+    if (((ability1 == ABILITY_SWIFT_SWIM) && (attackerWeather & FIELD_CONDITION_RAIN_ALL))
+        || ((ability1 == ABILITY_CHLOROPHYLL) && (attackerWeather & FIELD_CONDITION_SUN_ALL))
+        || ((ability1 == ABILITY_SAND_RUSH) && (attackerWeather & FIELD_CONDITION_SANDSTORM_ALL))
+        || ((ability1 == ABILITY_SLUSH_RUSH) && (attackerWeather & (FIELD_CONDITION_HAIL_ALL | FIELD_CONDITION_SNOW_ALL)))) {
         speedModifier1 = QMul_RoundUp(speedModifier1, UQ412__2_0);
     }
-    if (((ability2 == ABILITY_SWIFT_SWIM) && (weather & FIELD_CONDITION_RAIN_ALL))
-        || ((ability2 == ABILITY_CHLOROPHYLL) && (weather & FIELD_CONDITION_SUN_ALL))
-        || ((ability2 == ABILITY_SAND_RUSH) && (weather & FIELD_CONDITION_SANDSTORM_ALL))
-        || ((ability2 == ABILITY_SLUSH_RUSH) && (weather & (FIELD_CONDITION_HAIL_ALL | FIELD_CONDITION_SNOW_ALL)))) {
+    if (((ability2 == ABILITY_SWIFT_SWIM) && (defenderWeather & FIELD_CONDITION_RAIN_ALL))
+        || ((ability2 == ABILITY_CHLOROPHYLL) && (defenderWeather & FIELD_CONDITION_SUN_ALL))
+        || ((ability2 == ABILITY_SAND_RUSH) && (defenderWeather & FIELD_CONDITION_SANDSTORM_ALL))
+        || ((ability2 == ABILITY_SLUSH_RUSH) && (defenderWeather & (FIELD_CONDITION_HAIL_ALL | FIELD_CONDITION_SNOW_ALL)))) {
         speedModifier2 = QMul_RoundUp(speedModifier2, UQ412__2_0);
     }
 
-    if (sp->terrainOverlay.type == ELECTRIC_TERRAIN && sp->terrainOverlay.numberOfTurnsLeft > 0) {
+    if (ctx->terrainOverlay.type == ELECTRIC_TERRAIN && ctx->terrainOverlay.numberOfTurnsLeft > 0) {
         if (ability1 == ABILITY_SURGE_SURFER) {
             speedModifier1 = QMul_RoundUp(speedModifier1, UQ412__2_0);
         }
@@ -1194,14 +1214,14 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
     }
 
     if ((ability1 == ABILITY_UNBURDEN)
-        && (sp->battlemon[client1].moveeffect.knockOffFlag)
-        && (sp->battlemon[client1].item == 0)) {
+        && (ctx->battlemon[client1].moveeffect.knockOffFlag)
+        && (ctx->battlemon[client1].item == 0)) {
         speedModifier1 = QMul_RoundUp(speedModifier1, UQ412__2_0);
     }
 
     if ((ability2 == ABILITY_UNBURDEN)
-        && (sp->battlemon[client2].moveeffect.knockOffFlag)
-        && (sp->battlemon[client2].item == 0)) {
+        && (ctx->battlemon[client2].moveeffect.knockOffFlag)
+        && (ctx->battlemon[client2].item == 0)) {
         speedModifier2 = QMul_RoundUp(speedModifier2, UQ412__2_0);
     }
 
@@ -1214,11 +1234,11 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
 
     // Step 2: Quick Feet
 
-    if ((ability1 == ABILITY_QUICK_FEET) && (sp->battlemon[client1].condition & STATUS_ANY_PERSISTENT)) {
+    if ((ability1 == ABILITY_QUICK_FEET) && (ctx->battlemon[client1].condition & STATUS_ANY_PERSISTENT)) {
         speedModifier1 = QMul_RoundUp(speedModifier1, UQ412__1_5);
     }
 
-    if ((ability2 == ABILITY_QUICK_FEET) && (sp->battlemon[client2].condition & STATUS_ANY_PERSISTENT)) {
+    if ((ability2 == ABILITY_QUICK_FEET) && (ctx->battlemon[client2].condition & STATUS_ANY_PERSISTENT)) {
         speedModifier2 = QMul_RoundUp(speedModifier2, UQ412__1_5);
     }
 
@@ -1232,12 +1252,12 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
     // Step 3: Slow Start
 
     if ((ability1 == ABILITY_SLOW_START)
-        && ((sp->total_turn - sp->battlemon[client1].moveeffect.slowStartTurns) < 5)) {
+        && ((ctx->total_turn - ctx->battlemon[client1].moveeffect.slowStartTurns) < 5)) {
         speedModifier1 = QMul_RoundUp(speedModifier1, UQ412__0_5);
     }
 
     if ((ability2 == ABILITY_SLOW_START)
-        && ((sp->total_turn - sp->battlemon[client2].moveeffect.slowStartTurns) < 5)) {
+        && ((ctx->total_turn - ctx->battlemon[client2].moveeffect.slowStartTurns) < 5)) {
         speedModifier2 = QMul_RoundUp(speedModifier2, UQ412__0_5);
     }
 #ifdef DEBUG_SPEED_CALC
@@ -1251,12 +1271,12 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
     // TODO: Check location
 
     if ((ability1 == ABILITY_PROTOSYNTHESIS || ability1 == ABILITY_QUARK_DRIVE)
-        && (sp->paradoxBoostedStat[client1] == STAT_SPEED)) {
+        && (ctx->paradoxBoostedStat[client1] == STAT_SPEED)) {
         speedModifier1 = QMul_RoundUp(speedModifier1, UQ412__1_5);
     }
 
     if ((ability2 == ABILITY_PROTOSYNTHESIS || ability2 == ABILITY_QUARK_DRIVE)
-        && (sp->paradoxBoostedStat[client2] == STAT_SPEED)) {
+        && (ctx->paradoxBoostedStat[client2] == STAT_SPEED)) {
         speedModifier2 = QMul_RoundUp(speedModifier2, UQ412__1_5);
     }
 #ifdef DEBUG_SPEED_CALC
@@ -1268,16 +1288,16 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
 
     // Step 4: Quick Powder
 
-    if ((hold_effect1 == HOLD_EFFECT_DITTO_SPEED_UP) && (sp->battlemon[client1].species == SPECIES_DITTO)
+    if ((hold_effect1 == HOLD_EFFECT_DITTO_SPEED_UP) && (ctx->battlemon[client1].species == SPECIES_DITTO)
         // Not transformed
-        && !(sp->battlemon[client1].condition2 & STATUS2_TRANSFORM)) {
+        && !(ctx->battlemon[client1].condition2 & STATUS2_TRANSFORM)) {
         speedModifier1 = QMul_RoundUp(speedModifier1, UQ412__2_0);
     }
 
     if ((hold_effect2 == HOLD_EFFECT_DITTO_SPEED_UP)
-        && (sp->battlemon[client2].species == SPECIES_DITTO)
+        && (ctx->battlemon[client2].species == SPECIES_DITTO)
         // Not transformed
-        && !(sp->battlemon[client2].condition2 & STATUS2_TRANSFORM)) {
+        && !(ctx->battlemon[client2].condition2 & STATUS2_TRANSFORM)) {
         speedModifier2 = QMul_RoundUp(speedModifier2, UQ412__2_0);
     }
 
@@ -1306,8 +1326,8 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
 #endif
 
     // Step 6: Iron Ball / Macho Brace / Power EV items
-    u8 speedDropHoldEffect1 = GetSpeedDropHoldEffect(sp, client1, hold_effect1);
-    u8 speedDropHoldEffect2 = GetSpeedDropHoldEffect(sp, client2, hold_effect2);
+    u8 speedDropHoldEffect1 = GetSpeedDropHoldEffect(ctx, client1, hold_effect1);
+    u8 speedDropHoldEffect2 = GetSpeedDropHoldEffect(ctx, client2, hold_effect2);
 
     for (i = 0; i < NELEMS(DecreaseSpeedHoldEffects); i++) {
         if (speedDropHoldEffect1 == DecreaseSpeedHoldEffects[i]) {
@@ -1332,11 +1352,11 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
 
     // Step 7: Tailwind
 
-    if (sp->tailwindCount[IsClientEnemy(bw, client1)]) { // new tailwind handling
+    if (ctx->tailwindCount[IsClientEnemy(bsys, client1)]) { // new tailwind handling
         speedModifier1 = QMul_RoundUp(speedModifier1, UQ412__2_0);
     }
 
-    if (sp->tailwindCount[IsClientEnemy(bw, client2)]) { // new tailwind handling
+    if (ctx->tailwindCount[IsClientEnemy(bsys, client2)]) { // new tailwind handling
         speedModifier2 = QMul_RoundUp(speedModifier2, UQ412__2_0);
     }
 
@@ -1393,13 +1413,13 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
     // Step 11: Paralysis
 
     if ((ability1 != ABILITY_QUICK_FEET)
-        && sp->battlemon[client1].condition & STATUS_PARALYSIS) {
-        speed1 = QMul_RoundUp(speed1, UQ412__0_5); // gen 7 on only halves speed for paralysis
+        && ctx->battlemon[client1].condition & STATUS_PARALYSIS) {
+        speed1 = QMul_RoundDown(speed1, UQ412__0_5); // gen 7 on only halves speed for paralysis
     }
 
     if ((ability2 != ABILITY_QUICK_FEET)
-        && sp->battlemon[client2].condition & STATUS_PARALYSIS) {
-        speed2 = QMul_RoundUp(speed2, UQ412__0_5); // gen 7 on only halves speed for paralysis
+        && ctx->battlemon[client2].condition & STATUS_PARALYSIS) {
+        speed2 = QMul_RoundDown(speed2, UQ412__0_5); // gen 7 on only halves speed for paralysis
     }
 
 #ifdef DEBUG_SPEED_CALC
@@ -1425,8 +1445,8 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
 
     // Step 13: Speed calculations stop here for the purposes of Gyro Ball / Electro Ball
 
-    sp->effectiveSpeed[client1] = speed1;
-    sp->effectiveSpeed[client2] = speed2;
+    ctx->effectiveSpeed[client1] = speed1;
+    ctx->effectiveSpeed[client2] = speed2;
 
 #ifdef DEBUG_SPEED_CALC
     debug_printf("\n=================\n");
@@ -1437,7 +1457,7 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
 
     // Step 14: Trick Room
 
-    if (sp->field_condition & FIELD_CONDITION_TRICK_ROOM) {
+    if (ctx->field_condition & FIELD_CONDITION_TRICK_ROOM) {
         speed1 = 10000 - speed1;
         speed2 = 10000 - speed2;
     }
@@ -1466,16 +1486,16 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
     // End of calculating Speed Modifiers
 
     // if one mon is fainted and the other isn't, then the alive one obviously goes first
-    if ((sp->battlemon[client1].hp == 0) && (sp->battlemon[client2].hp)) {
+    if ((ctx->battlemon[client1].hp == 0) && (ctx->battlemon[client2].hp)) {
         return 1;
     }
-    if ((sp->battlemon[client1].hp) && (sp->battlemon[client2].hp == 0)) {
+    if ((ctx->battlemon[client1].hp) && (ctx->battlemon[client2].hp == 0)) {
         return 0;
     }
 
     // Potential After You or Quash present
-    if (sp->oneTurnFlag[client1].forceExecutionOrderFlag != sp->oneTurnFlag[client2].forceExecutionOrderFlag) {
-        switch (sp->oneTurnFlag[client1].forceExecutionOrderFlag) {
+    if (ctx->oneTurnFlag[client1].forceExecutionOrderFlag != ctx->oneTurnFlag[client2].forceExecutionOrderFlag) {
+        switch (ctx->oneTurnFlag[client1].forceExecutionOrderFlag) {
         case EXECUTION_ORDER_AFTER_YOU:
             return 0;
             break;
@@ -1485,7 +1505,7 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
         default:
             break;
         }
-        switch (sp->oneTurnFlag[client2].forceExecutionOrderFlag) {
+        switch (ctx->oneTurnFlag[client2].forceExecutionOrderFlag) {
         case EXECUTION_ORDER_AFTER_YOU:
             return 1;
             break;
@@ -1515,7 +1535,7 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
         {
             if (speed1 < speed2) {
                 ret = 1; // client 2 goes
-            } else if ((speed1 == speed2) && (BattleRand(bw) & 1)) {
+            } else if ((speed1 == speed2) && (BattleRand(bsys) & 1)) {
                 ret = 2; // random roll
             }
         } else if ((quick_claw1 == 0) && (quick_claw2)) // client2 quick claw activate
@@ -1529,7 +1549,7 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
             if (speed1 > speed2) // if client1 is faster with lagging tail, it moves last
             {
                 ret = 1; // client 2 moves first
-            } else if ((speed1 == speed2) && (BattleRand(bw) & 1)) // random roll
+            } else if ((speed1 == speed2) && (BattleRand(bsys) & 1)) // random roll
             {
                 ret = 2;
             }
@@ -1542,7 +1562,7 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
         } else if ((ability1 == ABILITY_STALL) && (ability2 == ABILITY_STALL)) {
             if (speed1 > speed2) {
                 ret = 1;
-            } else if ((speed1 == speed2) && (BattleRand(bw) & 1)) {
+            } else if ((speed1 == speed2) && (BattleRand(bsys) & 1)) {
                 ret = 2;
             }
         } else if ((ability1 == ABILITY_STALL) && (ability2 != ABILITY_STALL)) {
@@ -1553,7 +1573,7 @@ u8 LONG_CALL CalcSpeed(void *bw, struct BattleStruct *sp, int client1, int clien
             if (speed1 < speed2) {
                 ret = 1;
             }
-            if ((speed1 == speed2) && (BattleRand(bw) & 1)) {
+            if ((speed1 == speed2) && (BattleRand(bsys) & 1)) {
                 ret = 2;
             }
         }
@@ -2191,7 +2211,7 @@ BOOL LONG_CALL CantEscape(void *bw, struct BattleStruct *sp, int battlerId, Batt
         return TRUE;
     }
 
-    if ((sp->battlemon[battlerId].condition2 & (STATUS2_MEAN_LOOK)) || (sp->battlemon[battlerId].effect_of_moves & MOVE_EFFECT_FLAG_INGRAIN) || sp->binding_turns[battlerId] != 0) {
+    if ((sp->battlemon[battlerId].condition2 & (STATUS2_MEAN_LOOK)) || (sp->battlemon[battlerId].effect_of_moves & MOVE_EFFECT_FLAG_INGRAIN) || sp->binding_turns[battlerId] != 0 || sp->moveConditionsFlags[battlerId].octolockFlags.isActive) {
         if (msg == NULL) {
             return TRUE;
         }
@@ -2220,7 +2240,7 @@ BOOL BattlerCantSwitch(void *bw, struct BattleStruct *sp, int battlerId)
         return FALSE;
     }
 
-    if ((sp->battlemon[battlerId].condition2 & (STATUS2_MEAN_LOOK)) || (sp->battlemon[battlerId].effect_of_moves & MOVE_EFFECT_FLAG_INGRAIN) || sp->binding_turns[battlerId] != 0) {
+    if ((sp->battlemon[battlerId].condition2 & (STATUS2_MEAN_LOOK)) || (sp->battlemon[battlerId].effect_of_moves & MOVE_EFFECT_FLAG_INGRAIN) || sp->binding_turns[battlerId] != 0 || sp->moveConditionsFlags[battlerId].octolockFlags.isActive) {
         ret = TRUE;
     }
 
@@ -2271,8 +2291,8 @@ BOOL BattleTryRun(void *bw, struct BattleStruct *sp, int battlerId)
         sp->oneTurnFlag[battlerId].escape_flag = 2;
         ret = TRUE;
     } else {
-        if (sp->battlemon[battlerId].speed < sp->battlemon[battlerId ^ 1].speed) {
-            run = sp->battlemon[battlerId].speed * 128 / sp->battlemon[battlerId ^ 1].speed + sp->escape_count * 30;
+        if (GetBattlerSpeedStat(sp, battlerId) < GetBattlerSpeedStat(sp, battlerId ^ 1)) {
+            run = GetBattlerSpeedStat(sp, battlerId) * 128 / GetBattlerSpeedStat(sp, battlerId ^ 1) + sp->escape_count * 30;
             if (run > (BattleRand(bw) % 256)) {
                 ret = TRUE;
             }
@@ -2737,7 +2757,7 @@ BOOL LONG_CALL IsMoveInMinimizeVulnerabilityMovesList(u16 move)
 
 BOOL LONG_CALL BattleSystem_CheckMoveEffect(void *bw, struct BattleStruct *sp, int battlerIdAttacker, int battlerIdTarget, int move)
 {
-    u32 weather = GetWeather(bw, sp, battlerIdAttacker);
+    u32 weather = GetBattlerWeather(bw, sp, battlerIdAttacker);
 
     if (sp->server_status_flag & BATTLE_STATUS_CHARGE_TURN) {
         return FALSE;
@@ -3153,7 +3173,6 @@ void LONG_CALL ov12_0224C4D8(struct BattleSystem *bsys, struct BattleStruct *ctx
         ctx->next_server_seq_no = CONTROLLER_COMMAND_25; // after that
         ST_ServerTotteokiCountCalc(bsys, ctx); // 801B570h
     }
-    ST_ServerMetronomeBeforeCheck(bsys, ctx); // 801ED20h
 }
 
 void LONG_CALL ov12_0224C678(struct BattleSystem *bsys, struct BattleStruct *ctx)
@@ -3362,6 +3381,7 @@ int LONG_CALL GetDynamicMoveType(struct BattleSystem *bsys, struct BattleStruct 
         }
         break;
     case MOVE_WEATHER_BALL:
+        weather = GetBattlerWeather(bsys, ctx, battlerId);
         if (weather & FIELD_CONDITION_WEATHER) {
             if (weather & FIELD_CONDITION_RAIN_ALL) {
                 type = TYPE_WATER;
@@ -4244,7 +4264,7 @@ BOOL LONG_CALL CheckLegalMetronomeMove(struct BattleSystem *bsys UNUSED, struct 
 u32 LONG_CALL RollMetronomeMove(struct BattleSystem *bsys)
 {
     // Handle dummy moves
-    u32 randomNumber = (BattleRand(bsys) % (NUM_OF_MOVES - 3)) + 1;
+    u32 randomNumber = (BattleRand(bsys) % (NUM_OF_MOVES - 4)) + 1; // -3 dummy moves and -1 MOVE_NONE
     if (randomNumber >= MOVE_468) {
         return randomNumber + 3;
     }
@@ -4657,6 +4677,7 @@ void LONG_CALL HandleTransform(struct BattleStruct *sp)
     ClearBattleMonFlags(sp, sp->attack_client); // clear extra flags here too
     sp->battlemon[sp->attack_client].imposter_flag = 1;
     sp->moveConditionsFlags[sp->attack_client].laserFocusTimer = sp->moveConditionsFlags[sp->defence_client].laserFocusTimer;
+    sp->moveConditionsFlags[sp->attack_client].swappedSpeed = sp->moveConditionsFlags[sp->defence_client].swappedSpeed;
 
     for (int num = 0; num < 4; num++) {
         sp->battlemon[sp->attack_client].move[num] = sp->battlemon[sp->defence_client].move[num];

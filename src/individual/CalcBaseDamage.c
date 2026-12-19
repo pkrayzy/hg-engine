@@ -60,7 +60,8 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
     u16 moveEffect = damageCalc->moveEffect;
     u8 moveFlag = damageCalc->moveFlag;
     u8 multiHitCount = damageCalc->multiHitCount;
-    u32 weather = GetWeather(bw, sp, attacker);
+    u32 attackerWeather = GetBattlerWeather(bw, sp, attacker);
+    u32 defenderWeather = GetBattlerWeather(bw, sp, defender);
 
     for (u32 i = 0; i < damageCalc->maxBattlers; i++) {
         battlerAbilities[i] = damageCalc->clients[i].ability;
@@ -294,7 +295,7 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
         break;
     case MOVE_PAYBACK:
         // TODO: Check correctness
-        if (IsMovingAfterClient(sp, defender) == TRUE) { // as of Gen5 no longer doubles on switching
+        if (IsMovingAfterClient(sp, defender) == TRUE && sp->playerActions[defender][3] != CONTROLLER_COMMAND_40) { // as of Gen5 no longer doubles on switching
             movepower *= 2;
         }
         break;
@@ -318,8 +319,8 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
         }
         break;
     case MOVE_WEATHER_BALL:
-        if ((weather & FIELD_CONDITION_WEATHER)
-            && !(weather & FIELD_CONDITION_STRONG_WINDS)) {
+        if ((attackerWeather & FIELD_CONDITION_WEATHER)
+            && !(attackerWeather & FIELD_CONDITION_STRONG_WINDS)) {
             movepower *= 2;
         }
         break;
@@ -478,6 +479,11 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
             movepower *= 2;
         }
         break;
+    case MOVE_FICKLE_BEAM:
+        if (sp->moveConditionsFlags[attacker].fickleBeamBoosted) {
+            movepower *= 2;
+        }
+        break;
     case MOVE_PSYBLADE:
         if (sp->terrainOverlay.numberOfTurnsLeft > 0 && sp->terrainOverlay.type == ELECTRIC_TERRAIN) {
             movepower = 120;
@@ -611,22 +617,14 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
 
     // handle Me First
     if (sp->battlemon[attacker].moveeffect.meFirstFlag) {
-        if (sp->me_first_total_turns == sp->battlemon[attacker].moveeffect.meFirstCount) {
-            sp->battlemon[attacker].moveeffect.meFirstCount--;
-        }
-
-        if ((sp->me_first_total_turns - sp->battlemon[attacker].moveeffect.meFirstCount) < 2) {
-            basePowerModifier = QMul_RoundUp(basePowerModifier, UQ412__1_5);
-        } else {
-            sp->battlemon[attacker].moveeffect.meFirstFlag = 0;
-        }
+        basePowerModifier = QMul_RoundUp(basePowerModifier, UQ412__1_5);
     }
 
     // Effects relative to a particular side of the field (Tailwind, Safeguard, Pledge combo effects, Wide Guard, etc.):
 
     // Field effects (weather conditions, Terrains, Imprison, Ion Deluge, Magic Room, Gravity, etc.):
 
-    if ((weather & (FIELD_CONDITION_FOG | FIELD_CONDITION_HAIL_ALL | FIELD_CONDITION_SANDSTORM_ALL | FIELD_CONDITION_RAIN_ALL | FIELD_CONDITION_SNOW_ALL))
+    if ((attackerWeather & (FIELD_CONDITION_FOG | FIELD_CONDITION_HAIL_ALL | FIELD_CONDITION_SANDSTORM_ALL | FIELD_CONDITION_RAIN_ALL | FIELD_CONDITION_SNOW_ALL))
         && (moveno == MOVE_SOLAR_BEAM || moveno == MOVE_SOLAR_BLADE)) {
         basePowerModifier = QMul_RoundUp(basePowerModifier, UQ412__0_5);
     }
@@ -663,12 +661,12 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
     }
 
     // handle Mud Sport
-    if ((movetype == TYPE_ELECTRIC) && (CheckFieldMoveEffect(bw, sp, MOVE_EFFECT_FLAG_MUD_SPORT))) {
+    if ((movetype == TYPE_ELECTRIC) && (sp->field_condition2 & FIELD_CONDITION_2_MUD_SPORT)) {
         basePowerModifier = QMul_RoundUp(basePowerModifier, UQ412__0_33);
     }
 
     // handle Water Sport
-    if ((movetype == TYPE_FIRE) && (CheckFieldMoveEffect(bw, sp, MOVE_EFFECT_FLAG_WATER_SPORT))) {
+    if ((movetype == TYPE_FIRE) && (sp->field_condition2 & FIELD_CONDITION_2_WATER_SPORT)) {
         basePowerModifier = QMul_RoundUp(basePowerModifier, UQ412__0_33);
     }
 
@@ -805,7 +803,7 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
 
             // Sand Force boosts damage in sand for certain move types
             if ((AttackingMon.ability == ABILITY_SAND_FORCE)
-                && (weather & FIELD_CONDITION_SANDSTORM_ALL)
+                && (attackerWeather & FIELD_CONDITION_SANDSTORM_ALL)
                 && (movetype == TYPE_GROUND || movetype == TYPE_ROCK || movetype == TYPE_STEEL)) {
                 basePowerModifier = QMul_RoundUp(basePowerModifier, UQ412__1_3);
                 continue;
@@ -855,7 +853,7 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
             if ((AttackingMon.ability == ABILITY_TOXIC_BOOST)
                 && (AttackingMon.condition & (STATUS_BAD_POISON | STATUS_POISON))
                 && (movesplit == SPLIT_PHYSICAL)) {
-                basePowerModifier = QMul_RoundUp(basePowerModifier, UQ412__1_5);
+                basePowerModifier = QMul_RoundUp(basePowerModifier, UQ412__2_0);
                 continue;
             }
 
@@ -1169,13 +1167,13 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
             }
 
             // handle weather boosts
-            if ((weather & FIELD_CONDITION_SUN_ALL)
+            if ((attackerWeather & FIELD_CONDITION_SUN_ALL)
                 && (AttackingMon.ability == ABILITY_SOLAR_POWER)
                 && (movesplit == SPLIT_SPECIAL)) {
                 attackModifier = QMul_RoundUp(attackModifier, UQ412__1_5);
             }
             if ((!flowerGiftAppliedForAttackModifier)
-                && (weather & FIELD_CONDITION_SUN_ALL)
+                && (attackerWeather & FIELD_CONDITION_SUN_ALL)
                 && (AttackingMon.ability == ABILITY_FLOWER_GIFT)
                 && (movesplit == SPLIT_PHYSICAL)) {
                 flowerGiftAppliedForAttackModifier = TRUE;
@@ -1184,7 +1182,7 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
             // handle Orichalcum Pulse
             // https://www.smogon.com/forums/threads/scarlet-violet-battle-mechanics-research.3709545/page-20#post-9423025
             if ((AttackingMon.ability == ABILITY_ORICHALCUM_PULSE)
-                && (weather & FIELD_CONDITION_SUN_ALL)
+                && (attackerWeather & FIELD_CONDITION_SUN_ALL)
                 // https://www.smogon.com/forums/threads/scarlet-violet-battle-mechanics-research.3709545/post-9426805
                 // TODO: For Orichalcum Pulse itself - still shows "sending its ancient pulse into a frenzy!" message even with Utility Umbrella disabling the attack boost.
                 && !(AttackingMon.item_held_effect == HOLD_EFFECT_UNAFFECTED_BY_RAIN_OR_SUN)
@@ -1297,7 +1295,7 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
         if (BATTLER_ALLY(attacker) == damageCalc->rawSpeedNonRNGClientOrder[i]) {
             // handle weather boosts
             if ((!flowerGiftAppliedForAttackModifier)
-                && (weather & FIELD_CONDITION_SUN_ALL)
+                && (GetBattlerWeather(bw, sp, BATTLER_ALLY(attacker)) & FIELD_CONDITION_SUN_ALL)
                 && (AttackingMonAlly.ability == ABILITY_FLOWER_GIFT)
                 && (movesplit == SPLIT_PHYSICAL)) {
                 flowerGiftAppliedForAttackModifier = TRUE;
@@ -1511,11 +1509,11 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
 #endif
 
     // Step 4.7. Sandstorm + Rock-type
-    if ((weather & FIELD_CONDITION_SANDSTORM_ALL)
+    if ((attackerWeather & FIELD_CONDITION_SANDSTORM_ALL)
         && HasType(sp, defender, TYPE_ROCK)) {
         sp_defense = QMul_RoundDown(sp_defense, UQ412__1_5);
     }
-    if ((weather & FIELD_CONDITION_SNOW_ALL)
+    if ((attackerWeather & FIELD_CONDITION_SNOW_ALL)
         && HasType(sp, defender, TYPE_ICE)) {
         defense = QMul_RoundDown(defense, UQ412__1_5);
     }
@@ -1547,7 +1545,7 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
         if (defender == damageCalc->rawSpeedNonRNGClientOrder[i]) {
             // handle weather boosts
             if ((!flowerGiftAppliedForDefenseModifier)
-                && (weather & FIELD_CONDITION_SUN_ALL)
+                && (defenderWeather & FIELD_CONDITION_SUN_ALL)
                 && (MoldBreakerAbilityCheck(sp, attacker, defender, ABILITY_FLOWER_GIFT))
                 && (defensiveSplit == SPLIT_SPECIAL)) {
                 flowerGiftAppliedForDefenseModifier = TRUE;
@@ -1585,7 +1583,7 @@ int UNUSED CalcBaseDamageInternal(struct BattleSystem *bw, struct BattleStruct *
         if (BATTLER_ALLY(defender) == damageCalc->rawSpeedNonRNGClientOrder[i]) {
             // handle weather boosts
             if ((!flowerGiftAppliedForDefenseModifier)
-                && (weather & FIELD_CONDITION_SUN_ALL)
+                && (GetBattlerWeather(bw, sp, BATTLER_ALLY(defender)) & FIELD_CONDITION_SUN_ALL)
                 && (MoldBreakerAbilityCheck(sp, attacker, BATTLER_ALLY(defender), ABILITY_FLOWER_GIFT))
                 && (defensiveSplit == SPLIT_SPECIAL)) {
                 flowerGiftAppliedForDefenseModifier = TRUE;

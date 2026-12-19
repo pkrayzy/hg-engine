@@ -58,9 +58,9 @@ Save_MapObjects_Get = 0x0203B9D0 |1;
 GetFirstAliveMonInParty_CrashIfNone = 0x02054388 |1;
 MapObjectManager_RestoreFromSave = 0x0205E648 |1;
 SaveArray_Party_Get = 0x02074904 |1;
-PokeParaSet = 0x0206DE38 |1;
-PokeParaSetChr = 0x0206E108 |1;
-PokeParaSetSexChr = 0x0206E14C |1;
+CreateMon = 0x0206DE38 |1;
+CreateMonWithNature = 0x0206E108 |1;
+CreateMonWithGenderNatureLetter = 0x0206E14C |1;
 PokeCopyPPtoPP = 0x0207188C |1;
 GetMonData = 0x0206E540 |1;
 GetBoxMonData = 0x0206E640 |1;
@@ -446,8 +446,8 @@ WeatherBGAlphaDef = 0x021EB818 | 1;
 WeatherMoveReq = 0x021EB830 | 1;
 WeatherMoveMain = 0x021EB840 | 1;
 
-SetEncountData = 0x02247B64 | 1;
-SetEncountDataSwarm_maybe = 0x02247DA0 | 1;
+FieldSystem_GenerateRegularEncounter = 0x02247B64 | 1;
+FieldSystem_GenerateSafariEncounter = 0x02247DA0 | 1;
 
 gSafariBallRateTable = 0x0226C3CE;
 BattleWorkGroundIDGet = 0x0223AB40 | 1;
